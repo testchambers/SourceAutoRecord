@@ -2,12 +2,20 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
-#include <tchar.h>
 #include <vector>
-#include <windows.h>
 
+#ifdef _WIN32
+#include <tchar.h>
+#include <windows.h>
 // Last
 #include <psapi.h>
+#else
+#include <cstdint>
+#include <dlfcn.h>
+#include <link.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
 
 #define INRANGE(x, a, b) (x >= a && x <= b)
 #define getBits(x) (INRANGE((x & (~0x20)), 'A', 'F') ? ((x & (~0x20)) - 'A' + 0xA) : (INRANGE(x, '0', '9') ? x - '0' : 0))
@@ -84,6 +92,7 @@ struct ModuleInfo {
     char path[MAX_PATH];
 };
 
+#ifdef _WIN32
 bool TryGetModule(const char* moduleName, ModuleInfo* info)
 {
     auto mHandle = GetModuleHandleA(moduleName);
@@ -108,6 +117,42 @@ bool TryGetModule(const char* moduleName, ModuleInfo* info)
 
     return true;
 }
+#else
+namespace Cache {
+    std::vector<ModuleInfo> Modules;
+}
+
+bool TryGetModule(const char* moduleName, ModuleInfo* info)
+{
+    if (Cache::Modules.size() == 0) {
+        dl_iterate_phdr([](struct dl_phdr_info* info, size_t, void*) {
+            auto module = ModuleInfo();
+
+            std::string temp = std::string(info->dlpi_name);
+            int index = temp.find_last_of("\\/");
+            temp = temp.substr(index + 1, temp.length() - index);
+            snprintf(module.name, sizeof(module.name), "%s", temp.c_str());
+
+            module.base = info->dlpi_addr + info->dlpi_phdr[0].p_paddr;
+            module.size = info->dlpi_phdr[0].p_memsz;
+            strcpy(module.path, info->dlpi_name);
+
+            Cache::Modules.push_back(module);
+            return 0;
+        },
+            nullptr);
+    }
+
+    for (ModuleInfo& item : Cache::Modules) {
+        if (strcmp(item.name, moduleName) != 0)
+            continue;
+        *info = item;
+        return true;
+    }
+
+    return false;
+}
+#endif
 
 ScanResult Scan(const char* moduleName, const char* pattern, int offset = 0)
 {
@@ -164,17 +209,27 @@ ScanResult Scan(Pattern* pattern)
 void* GetModuleHandleByName(const char* moduleName)
 {
     auto info = ModuleInfo();
+#ifdef _WIN32
     return (TryGetModule(moduleName, &info)) ? GetModuleHandleA(info.path) : nullptr;
+#else
+    return (TryGetModule(moduleName, &info)) ? dlopen(info.path, RTLD_NOLOAD | RTLD_NOW) : nullptr;
+#endif
 }
 
-inline void CloseModuleHandle(void* moduleHandle)
+void CloseModuleHandle(void* moduleHandle)
 {
-    return;
+#ifndef _WIN32
+    dlclose(moduleHandle);
+#endif
 }
 
 void* GetSymbolAddress(void* moduleHandle, const char* symbolName)
 {
+#ifdef _WIN32
     return (void*)GetProcAddress((HMODULE)moduleHandle, symbolName);
+#else
+    return dlsym(moduleHandle, symbol);
+#endif
 }
 
 const char* GetModulePath(const char* moduleName)
@@ -185,13 +240,21 @@ const char* GetModulePath(const char* moduleName)
 
 std::string GetProcessName()
 {
+#ifdef _WIN32
     char temp[MAX_PATH];
     GetModuleFileName(NULL, temp, sizeof(temp));
+#else
+    char link[32];
+    char temp[MAX_PATH] = { 0 };
+    sprintf(link, "/proc/%d/exe", getpid());
+    readlink(link, temp, sizeof(temp));
+#endif
 
-    auto exe = std::string(temp);
-    auto index = exe.find_last_of("\\/");
-    exe = exe.substr(index + 1, exe.length() - index);
-    return exe;
+    auto proc = std::string(temp);
+    auto index = proc.find_last_of("\\/");
+    proc = proc.substr(index + 1, proc.length() - index);
+
+    return proc;
 }
 
 template <typename T = void*>
