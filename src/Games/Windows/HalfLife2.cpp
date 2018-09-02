@@ -64,6 +64,7 @@ void HalfLife2::LoadOffsets()
     ScreenPosition = 10; // CIVDebugOverlay
 
     // vstdlib.dll
+
     RegisterConCommand = 6; // CCVar
     UnregisterConCommand = 7; // CCvar
     FindCommandBase = 10; // CCvar
@@ -91,7 +92,7 @@ void HalfLife2::LoadOffsets()
     g_EventQueue = 1; // ServiceEventQueue
     Think = 31; // CServerGameDLL
     UTIL_PlayerByIndex = 38; // CServerGameDLL::Think
-    iNumPortalsPlaced = 4816; // CPortal_Player::IncrementPortalsPlaced (TODO)
+    iNumPortalsPlaced = 4796; // CPortal_Player::IncrementPortalsPlaced
     m_fFlags = 260; // CBasePlayer::UpdateStepSound
     m_MoveType = 314; // CBasePlayer::UpdateStepSound
     m_nWaterLevel = 503; // CBasePlayer::UpdateStepSound
